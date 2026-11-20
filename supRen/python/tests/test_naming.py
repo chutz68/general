@@ -21,6 +21,14 @@ class TestNaming(unittest.TestCase):
         name = naming.build_new_name(picture_date, "E-6D", 334, "jpg", self.cfg)
         self.assertEqual(name, "20140717_E-6D_0334.jpg")
 
+    def test_jpeg_extensions_are_normalized_to_lowercase_jpg(self):
+        picture_date = dt.datetime(2014, 7, 17)
+        for ext in ("JPG", "jpg", "jpeg", "JPEG", "Jpeg"):
+            name = naming.build_new_name(picture_date, "E-6D", 334, ext, self.cfg)
+            self.assertEqual(name, "20140717_E-6D_0334.jpg", ext)
+        name = naming.build_new_name(picture_date, "E-6D", 334, "CR2", self.cfg)
+        self.assertEqual(name, "20140717_E-6D_0334.CR2")
+
     def test_match_known_patterns(self):
         cases = {
             "IMG_7405.HEIC": "7405",

@@ -39,7 +39,7 @@ class TestPlanRenames(unittest.TestCase):
             plan = rename.plan_renames(self.root, self.cfg)
         self.assertEqual(len(plan.to_rename()), 1)
         action = plan.to_rename()[0]
-        self.assertEqual(action.new_path.name, "20200102_E-6D_1234.JPG")
+        self.assertEqual(action.new_path.name, "20200102_E-6D_1234.jpg")
 
     def test_unknown_camera_is_reported_not_renamed(self):
         p = self._touch("IMG_5555.JPG")

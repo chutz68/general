@@ -45,4 +45,14 @@ def camera_code(model: str | None, config: Config) -> str:
 
 def build_new_name(picture_date: dt.datetime, camera_code_: str, number: int, extension: str, config: Config) -> str:
     stem = config.output_template.format(date=picture_date, camera=camera_code_, number=number)
-    return f"{stem}.{extension}"
+    return f"{stem}.{normalize_extension(extension)}"
+
+
+_JPEG_EXTENSIONS = {"jpg", "jpeg"}
+
+
+def normalize_extension(extension: str) -> str:
+    """JPEG files always get a lowercase ".jpg" (".JPG", ".jpeg", ".JPEG",
+    ... -> ".jpg"). Other extensions are kept as they are."""
+    ext = extension.lstrip(".")
+    return "jpg" if ext.lower() in _JPEG_EXTENSIONS else ext
