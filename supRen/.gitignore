@@ -2,3 +2,7 @@
 /error_*
 /mvCommand_*
 /bestOfCopy_*
+/python/dist/
+__pycache__/
+*.pyc
+supren_undo_*.json
