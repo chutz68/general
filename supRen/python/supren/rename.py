@@ -25,7 +25,7 @@ from pathlib import Path
 
 from . import exif
 from .config import Config
-from .fsutil import is_free
+from .fsutil import is_free, walk_files
 from .naming import MatchResult, build_new_name, camera_code, match_filename
 
 logger = logging.getLogger("supren.rename")
@@ -57,9 +57,7 @@ def _iter_candidate_files(root: Path, config: Config, days_back: int, plan: Rena
     if days_back and days_back > 0:
         cutoff = dt.datetime.now().timestamp() - days_back * 86400
     ext_re = config.extension_regex()
-    for path in root.rglob("*"):
-        if not path.is_file():
-            continue
+    for path in walk_files(root):
         if not ext_re.search(path.name):
             continue
         if cutoff is not None and path.stat().st_mtime <= cutoff:

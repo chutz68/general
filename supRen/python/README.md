@@ -88,8 +88,9 @@ python -m supren cleanup /volume1/photo --size-only --apply   # faster, less saf
 python -m supren count-extensions /volume1/photo
 ```
 
-All commands that change files skip Synology's system folders (`@eaDir`,
-`#recycle`, `#snapshot`) and never overwrite an existing file: if the target
+All commands skip Synology's system folders (`#recycle`, `@eaDir`,
+`#snapshot`, `@tmp`, `@sharebin`) at any depth, and commands that change files
+never overwrite an existing file: if the target
 name is taken when the change is actually made, that file is skipped and
 reported.
 

@@ -15,6 +15,7 @@ from pathlib import Path
 
 from . import exif
 from .config import Config
+from .fsutil import walk_files
 
 
 @dataclass
@@ -26,7 +27,7 @@ class CopyAction:
 
 def plan_bestof_copy(src_root: Path, dest_root: Path, config: Config, subfolder_filter: str | None = None) -> list[CopyAction]:
     ext_re = config.extension_regex()
-    candidates = [p for p in src_root.rglob("*") if p.is_file() and ext_re.search(p.name)]
+    candidates = [p for p in walk_files(src_root) if ext_re.search(p.name)]
     if subfolder_filter:
         needle = subfolder_filter.lower()
         candidates = [p for p in candidates if needle in str(p.relative_to(src_root)).lower()]

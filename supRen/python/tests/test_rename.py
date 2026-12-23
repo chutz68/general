@@ -41,6 +41,17 @@ class TestPlanRenames(unittest.TestCase):
         action = plan.to_rename()[0]
         self.assertEqual(action.new_path.name, "20200102_E-6D_1234.jpg")
 
+    def test_recycle_bin_is_skipped(self):
+        (self.root / "#recycle" / "old").mkdir(parents=True)
+        (self.root / "2020" / "#recycle").mkdir(parents=True)
+        self._touch("#recycle/old/IMG_0001.JPG")
+        self._touch("2020/#recycle/IMG_0002.JPG")
+        p = self._touch("IMG_1234.JPG")
+        with mock.patch("supren.rename.exif.read_batch", return_value={}) as read:
+            plan = rename.plan_renames(self.root, self.cfg)
+        self.assertEqual(read.call_args[0][0], [p])
+        self.assertEqual(plan.total_scanned, 1)
+
     def test_unknown_camera_is_reported_not_renamed(self):
         p = self._touch("IMG_5555.JPG")
         fake_meta = {p: _meta(p, "Some Weird Camera", dt.datetime(2020, 1, 2))}
