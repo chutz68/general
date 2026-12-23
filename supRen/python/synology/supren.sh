@@ -55,7 +55,7 @@ shift
 # Only these commands read supren.json; give them the one from this folder.
 args=("$cmd")
 case "$cmd" in
-    rename|extensions|bestof|unrated|cleanup) args+=(--config "$HERE/supren.json") ;;
+    rename|extensions|bestof|unrated|cleanup|remove-duplicates) args+=(--config "$HERE/supren.json") ;;
 esac
 args+=("$@")
 

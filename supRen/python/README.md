@@ -9,6 +9,7 @@ dry-run unless you pass `--apply`.
 | `rename` | Renames photos/videos to `YYYYMMDD_CCCC_nnnn.ext` from the EXIF date and camera (4-char code from `supren.json`). Files without a date are reported, not renamed. Files from unknown cameras or whose name matches no source pattern are skipped silently. Writes an undo journal. | `<directory>`<br>`--apply`<br>`--days-back N`: only files modified in the last N days<br>`--force-unknown-cameras`: rename those too, with code `XXXX`<br>`--debug`: also list the silently skipped files (unknown pattern / unknown camera)<br>`--journal FILE`<br>`--config FILE` |
 | `extensions` | Fixes extensions only, the rest of the name stays: 1. lowercase (`.JPG` -> `.jpg`), 2. `.jpeg` -> `.jpg`. If the `.jpg` already exists, an identical `.jpeg` is deleted, a different one is skipped. Writes an undo journal. | `<directory>`<br>`--apply`<br>`--size-only`: compare duplicates by size only<br>`--journal FILE`<br>`--config FILE` |
 | `cleanup` | Removes Synology <-> pCloud sync duplicates. Pass 1: `*_conflict.jpg` is deleted if the original exists, otherwise renamed to it. Pass 2: `YYYYMMDD_CCCC_nnnn<suffix>.ext` is deleted if identical to the original, renamed to it if the original is missing. Names with HDR/Pano/Bearbeitet are never touched. | `<directory>`<br>`--apply`<br>`--size-only`: compare by size only (faster, less safe)<br>`--config FILE` |
+| `remove-duplicates` | Deletes old-named photos that were already renamed: `IMG_1234.JPG` / `DSC_0042.jpeg` is deleted if the same folder has the renamed `.jpg` with the same image number (`20200102_E-6D_1234.jpg`) and exactly the same size. The renamed file is always kept; old names without an image number are never touched. No exiftool needed. | `<directory>`<br>`--apply`<br>`--content`: also compare the bytes (slower, safer)<br>`--config FILE` |
 | `count-extensions` | Counts all file extensions, split into lowercase, UPPERCASE and Mixed. Read-only. | `<directory>` |
 | `collect-bestof` | Copies the JPGs of every `<source>/<year>/*BestOf*` folder into `<target>/<year>/` (by folder name). Never overwrites existing files. | `<source>`<br>`[target]`: default `<parent of source>/photosBestOf/bestof`<br>`--apply` |
 | `bestof` | Copies photos/videos with XMP rating >= `min_rating` (default 2) into `<dest>/<first subfolder>/`. Copies only if missing or newer. | `<source> <dest>`<br>`--apply`<br>`--filter TEXT`: only paths containing TEXT (e.g. a year)<br>`--config FILE` |
@@ -83,6 +84,12 @@ python -m supren unrated "D:\photos"
 #   names containing HDR/Pano/Bearbeitet are never touched
 python -m supren cleanup /volume1/photo --apply
 python -m supren cleanup /volume1/photo --size-only --apply   # faster, less safe
+
+# Delete old-named photos whose renamed copy is already there (same folder,
+# same image number, same size): IMG_1234.JPG next to 20200102_E-6D_1234.jpg
+python -m supren remove-duplicates /volume1/photos               # dry-run
+python -m supren remove-duplicates /volume1/photos --apply
+python -m supren remove-duplicates /volume1/photos --content --apply   # also compare bytes
 
 # Count extensions per lower/UPPER/Mixed case (read-only)
 python -m supren count-extensions /volume1/photo

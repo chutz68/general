@@ -9,6 +9,7 @@ Contents of this package:
 | `rename.sh`           | rename new photos by camera + EXIF date | |
 | `extensions.sh`       | lowercase extensions (.JPG -> .jpg), then .jpeg -> .jpg (identical .jpeg duplicates are deleted) | `rename_extensions.sh`, `cleanup_jpegs.sh` |
 | `cleanup.sh`          | delete/rename Synology <-> pCloud sync duplicates | `cleanup_conflicts.sh` |
+| `remove_duplicates.sh` | delete old-named photos that were already renamed (`IMG_1234.JPG` next to `20200102_E-6D_1234.jpg`, same size) | |
 | `count_extensions.sh` | count extensions per lower/UPPER/Mixed case (read-only) | `count_extensions.sh` |
 | `collect_bestof.sh`   | copy JPGs of all `<year>/*BestOf*` folders into one tree | `create_bestof.sh` |
 | `bestof.sh`           | copy rated photos (XMP rating) into the BestOf tree | `synology/bestof_copy.sh` |
@@ -46,7 +47,7 @@ chmod +x /volume1/scripts/supren/*.sh
 
 **Step 3 - install exiftool.** `rename`, `bestof` and `unrated` read the date, camera
 and star rating from the photos with exiftool (Python can't read that on its own).
-`extensions`, `cleanup`, `count_extensions` and `collect_bestof` work without it.
+`extensions`, `cleanup`, `remove_duplicates`, `count_extensions` and `collect_bestof` work without it.
 
 ```bash
 cd /volume1/scripts/supren
@@ -257,6 +258,44 @@ Cleans up what the Synology <-> pCloud sync leaves behind:
 ```
 
 **Deletes can't be undone.** Check the dry-run first.
+
+### remove_duplicates.sh: old name came back after renaming
+
+When a photo was already renamed but a sync copies the original back, both are in
+the folder. The old-named one is deleted if **all** of this is true:
+
+- same folder as the renamed file
+- old name with an image number (`IMG_1234`, `DSC_1234`, ...) and `.jpg` or `.jpeg` (any case)
+- renamed file (`YYYYMMDD_CCCC_1234.jpg`) with the **same number** and `.jpg`
+- **exactly the same size** (with `-c` also the same bytes)
+
+| Folder contains | Result |
+|-----------------|--------|
+| `IMG_1234.JPG` + `20200102_E-6D_1234.jpg`, same size | `IMG_1234.JPG` deleted |
+| `DSC_0042.jpeg` + `20200102_S100_0042.jpg`, same size | `DSC_0042.jpeg` deleted |
+| `IMG_1234.JPG` + `20200102_E-6D_1234.jpg`, different size | both kept (SKIP) |
+| `IMG_1234_HDR.jpg`, `IMG_1234 (1).jpg`, `IMG_1234.CR2` | never touched |
+
+The renamed file is always kept. Old names without an image number
+(e.g. `20200102_153000.jpg`) can't be paired and are never touched.
+
+```bash
+./remove_duplicates.sh /volume1/photos 0      # dry-run: read the DELETE lines
+./remove_duplicates.sh /volume1/photos 1      # really delete
+./remove_duplicates.sh /volume1/photos 1 -c   # also compare the bytes (slower, safer)
+```
+
+Sample dry-run:
+
+```
+SKIP    /volume1/photos/2020/DSC_0042.jpeg  (20200102_S100_0042.jpg: size differs: 2 vs. 4)
+DELETE  /volume1/photos/2020/IMG_1234.JPG  (same as 20200102_E-6D_1234.jpg)
+
+1 duplicate(s) to delete, 1 kept
+(dry-run - pass --apply to actually delete. Nothing was changed.)
+```
+
+Log: `supren-remove_duplicates.log`. **Deletes can't be undone.**
 
 ### count_extensions.sh: what's in a folder (read-only)
 

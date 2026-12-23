@@ -8,7 +8,7 @@ import logging
 import sys
 from pathlib import Path
 
-from . import bestof, cleanup, collect_bestof, config as config_mod, count_extensions, extensions, rename, unrated
+from . import bestof, cleanup, collect_bestof, config as config_mod, count_extensions, duplicates, extensions, rename, unrated
 from .config import ConfigError
 from .exif import ExiftoolNotFound, check_available as check_exiftool
 
@@ -155,6 +155,30 @@ def cmd_cleanup(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_remove_duplicates(args: argparse.Namespace) -> int:
+    cfg = config_mod.load(args.config)
+    actions = duplicates.plan_duplicates(Path(args.directory), cfg, content=args.content)
+    for a in actions:
+        if a.status == "delete":
+            print(f"DELETE  {a.path}  (same as {a.keep.name})")
+        elif a.status == "skip":
+            print(f"SKIP    {a.path}  ({a.detail})")
+        elif a.status == "protected":
+            print(f"KEEP    {a.path}  (protected name)")
+
+    to_delete = sum(a.status == "delete" for a in actions)
+    skipped = sum(a.status != "delete" for a in actions)
+    print(f"\n{to_delete} duplicate(s) to delete, {skipped} kept" if actions else "\nno duplicates found")
+
+    if not args.apply:
+        print("(dry-run - pass --apply to actually delete. Nothing was changed.)")
+        return 0
+    deleted, failed = duplicates.apply_duplicates(actions, content=args.content)
+    _report_failed(failed, "file(s)")
+    print(f"Deleted {deleted}.")
+    return 0
+
+
 def cmd_count_extensions(args: argparse.Namespace) -> int:
     root = Path(args.directory)
     print(count_extensions.format_table(count_extensions.count_extensions(root)))
@@ -244,6 +268,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_common(p_cleanup)
     p_cleanup.set_defaults(func=cmd_cleanup)
+
+    p_dup = sub.add_parser(
+        "remove-duplicates",
+        help="Delete old-named .jpg/.jpeg files (e.g. IMG_1234.JPG) when the same folder already has the "
+             "renamed .jpg with the same image number and the same size (e.g. 20200102_E-6D_1234.jpg)",
+    )
+    p_dup.add_argument("directory")
+    p_dup.add_argument("--content", action="store_true", help="Also compare the bytes, not only the size (slower, safer)")
+    _add_common(p_dup)
+    p_dup.set_defaults(func=cmd_remove_duplicates)
 
     p_count = sub.add_parser(
         "count-extensions",

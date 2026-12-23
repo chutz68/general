@@ -17,7 +17,7 @@ mkdir -p "$OUT/supren" "$OUT/logs"
 
 cp "$PYDIR"/supren/*.py "$OUT/supren/"
 cp "$PYDIR/supren.json" "$OUT/"
-cp "$HERE"/rename.sh "$HERE"/extensions.sh "$HERE"/bestof.sh "$HERE"/cleanup.sh \
+cp "$HERE"/rename.sh "$HERE"/extensions.sh "$HERE"/bestof.sh "$HERE"/cleanup.sh "$HERE"/remove_duplicates.sh \
    "$HERE"/collect_bestof.sh "$HERE"/count_extensions.sh "$HERE"/install_exiftool.sh "$HERE"/supren.sh "$HERE"/INSTALL.md "$OUT/"
 
 # Synology's bash chokes on CRLF: make sure every text file is LF only.
