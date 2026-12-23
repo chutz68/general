@@ -36,6 +36,7 @@ class SourcePattern:
 @dataclass(frozen=True)
 class Config:
     extensions: tuple[str, ...]
+    lowercase_extensions: tuple[str, ...]
     output_template: str
     output_matches_raw: str
     output_regex: re.Pattern
@@ -69,7 +70,10 @@ def load(path: str | Path) -> Config:
     if missing:
         raise ConfigError(f"{path}: missing required key(s): {', '.join(missing)}")
 
-    extensions = tuple(e.lower().lstrip(".") for e in data["extensions"])
+    extensions = tuple(dict.fromkeys(e.lower().lstrip(".") for e in data["extensions"]))
+    lowercase_extensions = tuple(
+        dict.fromkeys(e.lower().lstrip(".") for e in data.get("lowercase_extensions", extensions))
+    ) or extensions
     if not extensions:
         raise ConfigError(f"{path}: 'extensions' must not be empty")
     ext_alt = "|".join(re.escape(e) for e in extensions)
@@ -104,6 +108,7 @@ def load(path: str | Path) -> Config:
 
     return Config(
         extensions=extensions,
+        lowercase_extensions=lowercase_extensions,
         output_template=output["template"],
         output_matches_raw=output["matches"],
         output_regex=output_regex,

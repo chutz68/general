@@ -1,25 +1,40 @@
 # supren (Python)
 
-Modern replacement for the Java `supRen` tool. Four functions, same underlying
-rules as the legacy code, carried over from:
+Modern replacement for the Java `supRen` tool and the bash scripts in
+`scripts/`, with the same rules. Every command that changes files is a
+dry-run unless you pass `--apply`.
 
-| Command   | Replaces |
-|-----------|----------|
-| `rename`  | `RenameNewPhotosMetaDataExtractorTest` / `ImageService.createMvAndUndoCommands` |
-| `bestof`  | `CopyBestOfMetaDataExtractorTest` / `ImageService.copyBestOfToNewFolder`, and `scripts/synology/bestof_copy.sh` |
-| `unrated` | `FindBestOfWithoutRatingTest` / `ImageService.findBestOfPhotosWithoutRating` |
-| `cleanup` | `scripts/synology/cleanup_conflicts.sh` |
+| Command | Function | Options |
+|---------|----------|---------|
+| `rename` | Renames photos/videos to `YYYYMMDD_CCCC_nnnn.ext` from the EXIF date and camera (4-char code from `supren.json`). Files without a date are reported, not renamed. Files from unknown cameras or whose name matches no source pattern are skipped silently. Writes an undo journal. | `<directory>`<br>`--apply`<br>`--days-back N`: only files modified in the last N days<br>`--force-unknown-cameras`: rename those too, with code `XXXX`<br>`--debug`: also list the silently skipped files (unknown pattern / unknown camera)<br>`--journal FILE`<br>`--config FILE` |
+| `extensions` | Fixes extensions only, the rest of the name stays: 1. lowercase (`.JPG` -> `.jpg`), 2. `.jpeg` -> `.jpg`. If the `.jpg` already exists, an identical `.jpeg` is deleted, a different one is skipped. Writes an undo journal. | `<directory>`<br>`--apply`<br>`--size-only`: compare duplicates by size only<br>`--journal FILE`<br>`--config FILE` |
+| `cleanup` | Removes Synology <-> pCloud sync duplicates. Pass 1: `*_conflict.jpg` is deleted if the original exists, otherwise renamed to it. Pass 2: `YYYYMMDD_CCCC_nnnn<suffix>.ext` is deleted if identical to the original, renamed to it if the original is missing. Names with HDR/Pano/Bearbeitet are never touched. | `<directory>`<br>`--apply`<br>`--size-only`: compare by size only (faster, less safe)<br>`--config FILE` |
+| `count-extensions` | Counts all file extensions, split into lowercase, UPPERCASE and Mixed. Read-only. | `<directory>` |
+| `collect-bestof` | Copies the JPGs of every `<source>/<year>/*BestOf*` folder into `<target>/<year>/` (by folder name). Never overwrites existing files. | `<source>`<br>`[target]`: default `<parent of source>/photosBestOf/bestof`<br>`--apply` |
+| `bestof` | Copies photos/videos with XMP rating >= `min_rating` (default 2) into `<dest>/<first subfolder>/`. Copies only if missing or newer. | `<source> <dest>`<br>`--apply`<br>`--filter TEXT`: only paths containing TEXT (e.g. a year)<br>`--config FILE` |
+| `unrated` | Lists files inside `*BestOf*` folders that have no rating. Read-only. | `<directory>`<br>`--filter NAME`: folder name to look for (default `BestOf`)<br>`--config FILE` |
+| `undo` | Reverses the renames of a `rename --apply` or `extensions --apply` run. Deleted files can't be restored. | `<journal>`: the `supren_undo_*.json` file |
+
+Which old tool each command replaces is listed under "What changed vs. the
+Java tool" below.
+
+For the Synology NAS there is a ready-made package with wrapper scripts:
+`bash synology/build.sh`, then see `synology/INSTALL.md`.
 
 Runs unmodified on Windows, macOS, Linux and Synology DSM: it's stdlib-only
-Python 3.10+ plus the `exiftool` binary, no `pip install` needed anywhere.
+Python 3.10+ plus `exiftool`, no `pip install` needed anywhere. Only `rename`,
+`bestof` and `unrated` need exiftool (to read date, camera and star rating);
+the other commands work without it.
 
 ## Setup
 
 1. Install `exiftool`:
    - **Windows**: download from https://exiftool.org, rename the `.exe` to
      `exiftool.exe`, put it on `PATH`.
-   - **Synology** (DSM, via Entware/opkg - same binary `bestof_copy.sh`
-     already depended on): `opkg install exiftool`.
+   - **Synology**: install *Perl* from the Package Center, then run
+     `./install_exiftool.sh` from the Synology package (see
+     `synology/INSTALL.md`). It puts exiftool into `exiftool/` next to the
+     package, where supren finds it without any PATH setup.
    - **macOS**: `brew install exiftool`.
 2. Copy `supren.json` next to where you run the tool, or pass `--config
    /path/to/supren.json`. Edit it to add a camera, add a source filename
@@ -37,20 +52,46 @@ python -m supren rename "D:\photosimport"
 python -m supren rename "D:\photosimport" --apply
 python -m supren rename "D:\photosimport" --days-back 7     # only recent files
 python -m supren rename "D:\photosimport" --force-unknown-cameras
+python -m supren rename "D:\photosimport" --debug          # also list unknown_pattern / unknown_camera files
 
-# Undo the most recent rename --apply
+# Fix extensions only (rest of the name unchanged), in this order:
+#   1. lowercase:   IMG_1.JPG -> IMG_1.jpg, clip.MOV -> clip.mov
+#   2. .jpeg -> .jpg; if IMG_1.jpg already exists, an identical IMG_1.jpeg is
+#      deleted and a different one is skipped
+# Renames go into an undo journal like rename's
+python -m supren extensions "D:\photosimport" --apply
+
+# Undo the most recent rename/extensions --apply (renames only, not deletes)
 python -m supren undo supren_undo_20261018_154200.json
 
 # Copy rated (XMP Rating >= 2) photos into a BestOf tree, optionally
 # filtered to subfolders whose path contains a given substring (e.g. a year)
 python -m supren bestof "D:\photos" "D:\photo" --filter 2026 --apply
 
+# Copy the JPGs of every <source>/<year>/*BestOf* folder into <target>/<year>/
+# (by folder name, not rating). Default target: <parent of source>/photosBestOf/bestof
+python -m supren collect-bestof /volume1/photo --apply
+python -m supren collect-bestof /volume1/photo /volume1/other/target --apply
+
 # List files inside *BestOf* subfolders that have no rating at all
 python -m supren unrated "D:\photos"
 
-# Clean up Synology<->pCloud sync-conflict duplicates
+# Clean up Synology<->pCloud sync duplicates:
+#   pass 1: *_conflict.jpg -> deleted if the original exists, else renamed to it
+#   pass 2: YYYYMMDD_XXXX_nnnn<suffix>.ext -> deleted if identical to the
+#           original, renamed to it if the original is missing
+#   names containing HDR/Pano/Bearbeitet are never touched
 python -m supren cleanup /volume1/photo --apply
+python -m supren cleanup /volume1/photo --size-only --apply   # faster, less safe
+
+# Count extensions per lower/UPPER/Mixed case (read-only)
+python -m supren count-extensions /volume1/photo
 ```
+
+All commands that change files skip Synology's system folders (`@eaDir`,
+`#recycle`, `#snapshot`) and never overwrite an existing file: if the target
+name is taken when the change is actually made, that file is skipped and
+reported.
 
 Run any command with `-h` for its full option list.
 
@@ -80,9 +121,20 @@ Run any command with `-h` for its full option list.
 - **`exiftool` instead of `metadata-extractor`+Adobe XMP.** Reads RAW/HEIC
   formats and - unlike the old code - video files (MP4 was hard-skipped in
   `ExifServiceMetaDataExtractor` as a workaround for a library crash).
-- **`bestof_copy.sh` and `cleanup_conflicts.sh` retired** in favor of this
-  tool - one implementation instead of a Java version plus a parallel bash
-  rewrite.
+- **The bash scripts in `scripts/` are replaced** by this tool - one
+  implementation instead of a Java version plus parallel bash rewrites. Each
+  command was checked against its script on the same test folder (same files
+  renamed, deleted and copied). Which command replaces what:
+
+  | Command | Replaces |
+  |---------|----------|
+  | `rename` | `RenameNewPhotosMetaDataExtractorTest` / `ImageService.createMvAndUndoCommands` |
+  | `extensions` | `scripts/rename_extensions.sh` + `scripts/cleanup_jpegs.sh` |
+  | `cleanup` | `scripts/cleanup_conflicts.sh` (and the older `scripts/synology/cleanup_conflicts.sh`) |
+  | `count-extensions` | `scripts/count_extensions.sh` |
+  | `collect-bestof` | `scripts/create_bestof.sh` (formerly `creaBestOf.sh`) |
+  | `bestof` | `CopyBestOfMetaDataExtractorTest` / `ImageService.copyBestOfToNewFolder`, `scripts/synology/bestof_copy.sh` |
+  | `unrated` | `FindBestOfWithoutRatingTest` / `ImageService.findBestOfPhotosWithoutRating` |
 
 ## Editing the config
 
@@ -90,7 +142,8 @@ Run any command with `-h` for its full option list.
 
 ```jsonc
 {
-  "extensions": ["jpg", "heic", ...],
+  "extensions": ["jpg", "heic", ...],           // files rename/bestof/unrated look at
+  "lowercase_extensions": ["jpg", "mov", ...],  // files `extensions` lowercases (default: "extensions")
   "output": {
     "template": "{date:%Y%m%d}_{camera}_{number:04d}",
     "matches": "(^[0-9]{8})(_)([a-zA-Z0-9\\-]{4})(_)([0-9]{4})"

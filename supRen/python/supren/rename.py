@@ -25,6 +25,7 @@ from pathlib import Path
 
 from . import exif
 from .config import Config
+from .fsutil import is_free
 from .naming import MatchResult, build_new_name, camera_code, match_filename
 
 logger = logging.getLogger("supren.rename")
@@ -153,7 +154,7 @@ def undo(journal_path: Path) -> int:
     count = 0
     for entry in reversed(data["renames"]):
         src, dst = Path(entry["from"]), Path(entry["to"])
-        if src.exists() and not dst.exists():
+        if src.exists() and is_free(src, dst):
             src.rename(dst)
             count += 1
         else:

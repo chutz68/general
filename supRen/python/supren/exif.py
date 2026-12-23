@@ -32,14 +32,17 @@ _DATE_TAGS = ("DateTimeOriginal", "CreateDate", "DateTimeDigitized", "DateTime",
 
 
 class ExiftoolNotFound(RuntimeError):
-    def __init__(self) -> None:
-        super().__init__(
-            "exiftool not found on PATH.\n"
-            "  Windows:  https://exiftool.org -> download, rename the .exe to "
-            "exiftool.exe, put it on PATH\n"
-            "  Synology: opkg install exiftool   (same binary scripts/synology/"
-            "bestof_copy.sh already used)"
-        )
+    def __init__(self, checked: list[str] | None = None, problem: str | None = None) -> None:
+        lines = [problem or "exiftool not found."]
+        if checked:
+            lines.append("  Checked: PATH, $SUPREN_EXIFTOOL and")
+            lines += [f"    {c}" for c in checked]
+        lines += [
+            "  Synology: install Perl (Package Center), then run ./install_exiftool.sh in the",
+            "            supren folder - it puts exiftool at the first path above (see INSTALL.md).",
+            "  Windows:  https://exiftool.org -> download, rename the .exe to exiftool.exe, put it on PATH",
+        ]
+        super().__init__("\n".join(lines))
 
 
 @dataclass(frozen=True)
@@ -67,15 +70,60 @@ def _parse_date(value: str | None) -> dt.datetime | None:
 
 _exiftool_path: str | None = None
 
+# Checked when exiftool isn't on PATH: a terminal/IDE opened before the
+# install still has the old PATH, and Synology Task Scheduler jobs don't get
+# Entware's /opt/bin (the old bash script exported it for that reason).
+# A copy of the exiftool distribution unpacked next to the package
+# (<package>/exiftool/exiftool) - the Synology setup without Entware.
+_BUNDLED = Path(__file__).resolve().parent.parent / "exiftool" / "exiftool"
+
+_FALLBACK_LOCATIONS = (
+    _BUNDLED,
+    Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "ExifTool" / "ExifTool.exe",  # winget OliverBetz.ExifTool
+    Path(r"C:\Program Files\ExifTool\ExifTool.exe"),
+    Path("/opt/bin/exiftool"),
+    Path("/usr/local/bin/exiftool"),
+    Path("/usr/bin/exiftool"),
+)
+
 
 def _find_exiftool() -> str:
     global _exiftool_path
     if _exiftool_path is None:
-        exe = shutil.which("exiftool") or shutil.which("exiftool.exe")
+        exe = os.environ.get("SUPREN_EXIFTOOL") or shutil.which("exiftool") or shutil.which("exiftool.exe")
         if not exe:
-            raise ExiftoolNotFound()
+            exe = next((str(p) for p in _FALLBACK_LOCATIONS if p.is_file()), None)
+        if not exe:
+            checked = [str(p) for p in _FALLBACK_LOCATIONS if os.name == "nt" or not str(p).lower().endswith(".exe")]
+            raise ExiftoolNotFound(checked)
+        if _command(exe)[0] == exe and not os.access(exe, os.X_OK) and not exe.lower().endswith(".exe"):
+            raise ExiftoolNotFound(problem=f"exiftool found at {exe}, but perl is not installed "
+                                           f"(Package Center -> Perl) and the file is not executable.")
         _exiftool_path = exe
     return _exiftool_path
+
+
+def check_available() -> None:
+    """Raise ExiftoolNotFound right away - called before a long folder scan,
+    so a missing exiftool shows up in a second, not after minutes."""
+    _find_exiftool()
+
+
+def _command(exe: str) -> list[str]:
+    """How to start exiftool. The Unix version is a Perl script: run it via
+    perl from PATH, so neither its execute bit (often lost when copying via
+    File Station/SMB) nor its "#!/usr/bin/perl" line has to be right."""
+    if exe.lower().endswith(".exe"):
+        return [exe]
+    try:
+        with open(exe, "rb") as f:
+            first_line = f.readline(200)
+    except OSError:
+        return [exe]
+    perl = shutil.which("perl")
+    if first_line.startswith(b"#!") and b"perl" in first_line and perl:
+        return [perl, exe]
+    return [exe]
 
 
 def read_batch(paths: list[Path]) -> dict[Path, Metadata]:
@@ -94,7 +142,7 @@ def read_batch(paths: list[Path]) -> dict[Path, Metadata]:
                 argfile.write(str(p) + "\n")
 
         cmd = [
-            exiftool, "-json", "-fast2",
+            *_command(exiftool), "-json", "-fast2",
             "-charset", "filename=utf8",
             "-Model", "-Rating",
             *[f"-{tag}" for tag in _DATE_TAGS],

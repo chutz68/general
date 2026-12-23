@@ -11,8 +11,9 @@ The Python port is **not broken at its core**. The rename, bestof, unrated and
 cleanup logic runs correctly end to end once an `exiftool` binary is available.
 It does **not work in practice** for these reasons:
 
-1. **`exiftool` is not installed on this PC.** Every command stops with
-   `error: exiftool not found on PATH`. The Java tool didn't need it.
+1. ~~**`exiftool` is not installed on this PC.**~~ Fixed 2026-10-31:
+   installed via winget. `rename` was tested as a dry-run on `D:\photosimport`
+   and works.
 2. **It can't run from Synology Task Scheduler as set up.** The CLI must be
    started from inside `python/` (`No module named supren` otherwise). The
    config default `supren.json` is relative to the current directory. Unlike
@@ -27,6 +28,151 @@ It does **not work in practice** for these reasons:
 
 The 36 unit tests pass (`python -m unittest discover -s tests`), but they mock
 exiftool, so they never tested any of the points above.
+
+## How to use
+
+### Prerequisites
+
+- exiftool is installed (`winget install OliverBetz.ExifTool`, version 13.59,
+  at `C:\Users\werne\AppData\Local\Programs\ExifTool\ExifTool.exe`).
+  `supren` finds it in this order: the environment variable `SUPREN_EXIFTOOL`
+  (full path to the program), then `PATH`, then the usual install locations
+  (the winget folder above, `C:\Program Files\ExifTool\`, and `/opt/bin`,
+  `/usr/local/bin`, `/usr/bin` on Synology/Linux). So it also works in a
+  terminal opened before the install, and in Synology Task Scheduler.
+- Always start the commands from the `python` folder (see B2):
+
+```
+cd C:\dev\general\supRen\python
+```
+
+**Safety rule:** without `--apply`, a command only *shows* what it would do
+and changes nothing. Run it once without `--apply`, check the output, then
+run it again with `--apply`.
+
+### Example 1: rename new photos
+
+Java equivalent: `RenameNewPhotosMetaDataExtractorTest`, i.e.
+`ImageService.createMvAndUndoCommands()`. Python code: `supren/rename.py`,
+functions `plan_renames()` (plan) and `apply_plan()` (do it).
+
+```
+python -m supren rename D:\photosimport            # show the planned renames
+python -m supren rename D:\photosimport --apply    # actually rename
+```
+
+Example output (tested on 2026-10-31, dry-run):
+
+```
+RENAME  3P3A2492.MP4  ->  20201121_EOSR_2492.MP4
+RENAME  WRR60798.MP4  ->  20210420_EOR6_0798.MP4
+...
+55 to rename, 62 skipped, 422 scanned.
+```
+
+The skipped files are listed with a reason: `unknown_pattern` (file name
+matches no pattern in `supren.json`), `unknown_camera` (camera not in
+`cameras`), `no_date`, or `no_metadata`. Files that already have the new
+name are left alone.
+
+| Option | Required? | Default | Meaning |
+|---|---|---|---|
+| `directory` | yes | – | Folder to scan, including all subfolders |
+| `--days-back N` | no | `0` = all | Only files changed in the last N days |
+| `--force-unknown-cameras` | no | off | Also rename files from unknown cameras, using code `XXXX` |
+| `--journal FILE` | no | `supren_undo_<date>_<time>.json` | Where to save the undo file |
+| `--config FILE` | no | `supren.json` (current folder) | Config file |
+| `--apply` | no | off (only show) | Actually rename |
+
+Undo a rename run:
+
+```
+python -m supren undo supren_undo_20261031_153000.json
+```
+
+| Option | Required? | Meaning |
+|---|---|---|
+| `journal` | yes | The undo file written by `rename --apply` |
+
+### Example 2: copy BestOf photos
+
+Java equivalent: `CopyBestOfMetaDataExtractorTest`, i.e.
+
+```java
+imageService = new ImageService("ruro.properties", "D:\\photos", false, new ExifServiceMetaDataExtractor());
+imageService.copyBestOfToNewFolder("D:\\photo", "2026");
+```
+
+Python code: `supren/bestof.py`, functions `plan_bestof_copy()` (find rated
+files) and `apply_bestof_copy()` (copy them).
+
+```
+python -m supren bestof D:\photos D:\photo --filter 2026            # show what would be copied
+python -m supren bestof D:\photos D:\photo --filter 2026 --apply    # actually copy
+```
+
+It copies every file with a rating of 2 or more (`bestof.min_rating` in
+`supren.json`) to `DEST\<top-level folder of SOURCE>\` (flattened, like Java).
+A file is only copied if it's missing in DEST or newer in SOURCE (`cp -u`
+logic), so running it again is cheap. Unlike Java, it doesn't write a
+script of `cp` commands; it copies directly.
+
+| Option | Required? | Default | Meaning |
+|---|---|---|---|
+| `source` | yes | – | Photo library, e.g. `D:\photos` |
+| `dest` | yes | – | BestOf target, e.g. `D:\photo` |
+| `--filter TEXT` | **no** | none = whole library | Only paths containing TEXT (case-insensitive), e.g. a year |
+| `--config FILE` | no | `supren.json` (current folder) | Config file |
+| `--apply` | no | off (only show) | Actually copy |
+
+#### Is `--filter` required?
+
+No, it's optional. Without it the **whole library** is read, which is slow
+(every file goes through exiftool). That's why you used `2026` in Java, and
+the same advice applies here: use the filter for normal runs.
+
+Two things to know about the filter in the current Python version:
+
+- **It doesn't make the scan faster yet.** The Python code first lists every
+  file in the library and only then applies the filter. It does avoid the
+  slow part (exiftool reads only the matching files), but listing a large
+  library still takes time. The old bash script only looked inside matching
+  top-level folders. See F3.
+- **It also matches file names** (bug F1). `--filter 2026` also picks up
+  `2025_Ferien\IMG_2026.JPG`. Java only matched folder names.
+
+### Other commands
+
+List files in BestOf folders that have no rating (Java:
+`FindBestOfWithoutRatingTest`):
+
+```
+python -m supren unrated D:\photo
+```
+
+| Option | Required? | Default | Meaning |
+|---|---|---|---|
+| `directory` | yes | – | Folder to scan |
+| `--filter TEXT` | no | `BestOf` | Only paths containing TEXT |
+| `--config FILE` | no | `supren.json` | Config file |
+
+(No `--apply`: this command only lists files.)
+
+Clean up Synology/pCloud sync-conflict duplicates:
+
+```
+python -m supren cleanup D:\photos            # show
+python -m supren cleanup D:\photos --apply    # delete/rename
+```
+
+| Option | Required? | Default | Meaning |
+|---|---|---|---|
+| `directory` | yes | – | Folder to scan |
+| `--size-only` | no | off | Compare duplicates by size only (faster, less safe) |
+| `--config FILE` | no | `supren.json` | Config file |
+| `--apply` | no | off (only show) | Actually delete/rename |
+
+Every command also accepts `-h` for help, e.g. `python -m supren bestof -h`.
 
 ## Components
 
@@ -63,7 +209,7 @@ exiftool, so they never tested any of the points above.
 |---|---|---|---|
 | B1 | environment | `exiftool` is not on `PATH` on Windows, so every command fails. | Install exiftool (exiftool.org, rename to `exiftool.exe`, put it on PATH), or allow an `exiftool` path in `supren.json` / `--exiftool`. |
 | B2 | `cli.py` | `--config` defaults to `supren.json` in the **current directory**, and the module only loads from `python/`. Task Scheduler runs from `/`. | Default the config to `Path(__file__).parent.parent / "supren.json"`; give a wrapper script that `cd`s into `python/` first. |
-| B3 | `exif.py` | The bash script did `export PATH="/opt/bin:/opt/sbin:$PATH"` because Task Scheduler doesn't inherit the SSH PATH. Python only uses `shutil.which("exiftool")`, so the scheduled run fails with *exiftool not found*. | Also check `/opt/bin/exiftool` as a fallback, or set PATH in the wrapper script. |
+| B3 ✅ fixed 2026-10-31 (falls back to `/opt/bin/exiftool`) | `exif.py` | The bash script did `export PATH="/opt/bin:/opt/sbin:$PATH"` because Task Scheduler doesn't inherit the SSH PATH. Python only uses `shutil.which("exiftool")`, so the scheduled run fails with *exiftool not found*. | Also check `/opt/bin/exiftool` as a fallback, or set PATH in the wrapper script. |
 | B4 | `scripts/synology/bestof_copy.sh` | The working script (exiftool `-if '$XMP:Rating >= 2'`, lock, log, dry-run) was replaced by an `exit 1` stub. This change isn't committed. | `git checkout -- scripts/synology/bestof_copy.sh` restores it. Keep it until the Python version has run on the NAS. |
 
 ### Bugs (wrong results)

@@ -126,3 +126,71 @@ class TestPlanRenames(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRenameCliOutput(unittest.TestCase):
+    """unknown_pattern and unknown_camera are hidden unless --debug; other problems always show."""
+
+    def setUp(self):
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmpdir.name)
+        (self.root / "Holiday beach sunset.jpg").write_bytes(b"x")   # matches no pattern
+        self.unknown_cam = self.root / "IMG_5555.JPG"
+        self.unknown_cam.write_bytes(b"x")
+        self.no_date = self.root / "IMG_6666.JPG"
+        self.no_date.write_bytes(b"x")
+
+    def tearDown(self):
+        self.tmpdir.cleanup()
+
+    def _run(self, *extra):
+        import contextlib
+        import io
+        from supren import cli
+        fake_meta = {
+            self.unknown_cam: _meta(self.unknown_cam, "Some Weird Camera", dt.datetime(2020, 1, 2)),
+            self.no_date: _meta(self.no_date, "Canon EOS 6D", None),
+        }
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch("supren.rename.exif.read_batch", return_value=fake_meta), \
+                mock.patch("supren.cli.check_exiftool"), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = cli.main(["rename", str(self.root), "--config", str(REAL_CONFIG), *extra])
+        self.assertEqual(rc, 0)
+        return out.getvalue() + err.getvalue()
+
+    def test_unknown_pattern_and_camera_hidden_by_default(self):
+        text = self._run()
+        self.assertNotIn("unknown_pattern", text)
+        self.assertNotIn("Holiday beach sunset", text)
+        self.assertNotIn("unknown_camera", text)
+        self.assertNotIn("Some Weird Camera", text)
+        self.assertIn("no_date", text)  # a real problem is still shown
+        self.assertIn("0 to rename, 1 skipped, 3 scanned.", text)
+
+    def test_unknown_pattern_and_camera_shown_with_debug(self):
+        text = self._run("--debug")
+        self.assertIn("unknown_pattern", text)
+        self.assertIn("Holiday beach sunset", text)
+        self.assertIn("unknown_camera", text)
+        self.assertIn("Some Weird Camera", text)
+        self.assertIn("0 to rename, 3 skipped, 3 scanned.", text)
+
+
+class TestExiftoolMissing(unittest.TestCase):
+    def test_fails_before_scanning_and_lists_checked_paths(self):
+        import contextlib
+        import io
+        from supren import cli, exif
+        err = io.StringIO()
+        with mock.patch.object(exif, "_exiftool_path", None), \
+                mock.patch.dict("os.environ", {"SUPREN_EXIFTOOL": ""}), \
+                mock.patch("supren.exif.shutil.which", return_value=None), \
+                mock.patch.object(exif, "_FALLBACK_LOCATIONS", (Path("/nowhere/exiftool/exiftool"),)), \
+                mock.patch("supren.rename.plan_renames") as plan, \
+                contextlib.redirect_stderr(err):
+            rc = cli.main(["rename", str(Path(__file__).parent), "--config", str(REAL_CONFIG)])
+        self.assertEqual(rc, 1)
+        plan.assert_not_called()  # no folder scan before the check
+        self.assertIn(str(Path("/nowhere/exiftool/exiftool")), err.getvalue())
+        self.assertIn("install_exiftool.sh", err.getvalue())

@@ -16,8 +16,30 @@
     "mpg",
     "gpr",
     "hif",
+    "heic"
+  ],
+  "lowercase_extensions": [
+    "jpg",
+    "jpeg",
+    "png",
+    "gif",
+    "bmp",
+    "cr2",
+    "cr3",
+    "arw",
+    "dng",
+    "raf",
+    "mts",
+    "mp4",
+    "m2ts",
+    "mpg",
+    "gpr",
+    "hif",
     "heic",
-    "jpeg"
+    "mov",
+    "avi",
+    "tif",
+    "tiff"
   ],
   "output": {
     "template": "{date:%Y%m%d}_{camera}_{number:04d}",
